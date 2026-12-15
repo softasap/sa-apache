@@ -1,9 +1,23 @@
 sa-apache
 ==========
 
-[![Build Status](https://travis-ci.org/softasap/sa-apache.svg?branch=master)](https://travis-ci.org/softasap/sa-apache)
-
 This role is used in conjunction with other roles, that require apache installed itself.
+
+Supported platforms
+-------------------
+
+* Ubuntu 22.04 (jammy), 24.04 (noble)
+* Debian 12 (bookworm), 13 (trixie)
+* Alpine 3.19 (apk path; `apache_mode` is ignored there — Alpine ships the event MPM)
+
+Requires ansible >= 2.18.
+
+Local testing
+-------------
+
+* default scenario: QEMU/KVM via vagrant-libvirt (`make molecule-libvirt`)
+* CI scenario: docker, geerlingguy ubuntu images (`make molecule-docker`)
+* Poetry env: `poetry install` (molecule 25.1.0, ansible 2.18.x)
 
 Example of usage (all parameters are optional)
 
@@ -25,8 +39,9 @@ Advanced:
   roles:
     - {
         role: "sa-apache",
-        apache_mode: "worker", # prefork | worker
+        apache_mode: "worker", # prefork | worker (ignored on Alpine)
         apache2_disable_default: true,
+        apache_status_page: true, # /server-status, Require local — for apache_exporter
         apache_modules:
           - rewrite
           - ssl

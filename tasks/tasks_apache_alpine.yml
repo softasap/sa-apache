@@ -1,0 +1,92 @@
+---
+# Alpine (apk / OpenRC) apache code path. There is no a2enmod/a2dissite
+# here: base httpd.conf ships commented LoadModule lines (uncommented to
+# enable), modules living in apk subpackages (ssl -> apache2-ssl,
+# proxy_fcgi -> apache2-proxy) come with their own conf.d includes.
+# apache_mode is intentionally ignored on this path (Alpine defaults to
+# the event MPM).
+- name: Apache | install apache2
+  ansible.builtin.package:
+    name: apache2
+    update_cache: true
+    state: present
+  become: true
+  tags:
+    - apache2
+
+- name: Apache | install apk packages providing requested modules
+  ansible.builtin.package:
+    name: "{{ apache_alpine_module_packages[item] }}"
+    state: present
+  loop: "{{ apache_modules | default([]) | select('in', apache_alpine_module_packages) | list }}"
+  become: true
+  notify:
+    - restart apache2
+  tags:
+    - apache2
+
+- name: Apache | enable module in httpd.conf {{ item }}
+  ansible.builtin.replace:
+    path: /etc/apache2/httpd.conf
+    regexp: '^#\s*(LoadModule\s+{{ item }}_module\s+.*)$'
+    replace: '\1'
+  loop: "{{ apache_modules | default([]) }}"
+  become: true
+  notify:
+    - restart apache2
+  tags:
+    - apache2
+
+- name: Apache | deactivate default site if apache2_disable_default is set
+  ansible.builtin.command: mv /etc/apache2/conf.d/default.conf /etc/apache2/conf.d/default.conf.disabled
+  args:
+    creates: /etc/apache2/conf.d/default.conf.disabled
+    removes: /etc/apache2/conf.d/default.conf
+  when: apache2_disable_default
+  become: true
+  notify:
+    - restart apache2
+  tags:
+    - apache2
+
+- name: Apache | enable mod_status
+  ansible.builtin.replace:
+    path: /etc/apache2/httpd.conf
+    regexp: '^#\s*(LoadModule\s+status_module\s+.*)$'
+    replace: '\1'
+  when: apache_status_page
+  become: true
+  notify:
+    - restart apache2
+  tags:
+    - apache2
+
+- name: Apache | publish status page config
+  ansible.builtin.copy:
+    dest: /etc/apache2/conf.d/sa-apache-status.conf
+    content: |
+      # Managed by sa-apache: localhost-only status page (apache_exporter).
+      <Location "/server-status">
+          SetHandler server-status
+          Require local
+      </Location>
+    owner: root
+    group: root
+    mode: "0644"
+  when: apache_status_page
+  become: true
+  notify:
+    - restart apache2
+  tags:
+    - apache2
+
+# OpenRC does not auto-enable services on package install.
+- name: Apache | enable and start apache2
+  ansible.builtin.service:
+    name: apache2
+    enabled: true
+    state: started
+  when: docker_test is not defined
+  become: true
+  tags:
+    - apache2

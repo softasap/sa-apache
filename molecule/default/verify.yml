@@ -1,0 +1,108 @@
+---
+# Verify playbook for the apache role. Runs as part of `molecule test`
+# after converge + idempotence. Play-level become is allowed here;
+# assertions use absolute binary paths (/usr/sbin/...) — the vagrant
+# user's PATH does not include sbin directories.
+- name: Verify role under test
+  hosts: all
+  gather_facts: true
+  become: true
+  tasks:
+    - name: Verify | Display role under test
+      ansible.builtin.debug:
+        var: role_under_test
+
+    - name: Verify | Gather package facts
+      ansible.builtin.package_facts:
+        manager: auto
+
+    - name: Verify | Assert apache2 package is installed
+      ansible.builtin.assert:
+        that:
+          - "'apache2' in ansible_facts.packages"
+        fail_msg: "apache2 package is not installed"
+
+    - name: Verify | Gather service facts (Debian family)
+      ansible.builtin.service_facts:
+      when: ansible_os_family == 'Debian'
+
+    - name: Verify | Assert apache2 service enabled and running (Debian family)
+      ansible.builtin.assert:
+        that:
+          - ansible_facts.services['apache2.service'].status == 'enabled'
+          - ansible_facts.services['apache2.service'].state == 'running'
+        fail_msg: "apache2 service is not enabled/running"
+      when: ansible_os_family == 'Debian'
+
+    - name: Verify | Assert apache2 service running (Alpine / OpenRC)
+      ansible.builtin.command: rc-service apache2 status
+      changed_when: false
+      when: ansible_os_family == 'Alpine'
+
+    - name: Verify | Set apache binary path
+      ansible.builtin.set_fact:
+        # Debian config interpolates ${APACHE_RUN_DIR} from envvars — only
+        # apache2ctl sources it, so bare apache2 -t fails outside it.
+        apache_binary: "{{ '/usr/sbin/httpd' if ansible_os_family == 'Alpine' else '/usr/sbin/apache2ctl' }}"
+
+    - name: Verify | Check apache config syntax
+      ansible.builtin.command: "{{ apache_binary }} -t"
+      changed_when: false
+
+    - name: Verify | Collect apache version
+      ansible.builtin.command: "{{ apache_binary }} -v"
+      changed_when: false
+      register: apache_version
+
+    - name: Verify | Report apache version
+      ansible.builtin.debug:
+        var: apache_version.stdout_lines[0]
+
+    - name: Verify | Stat docroot
+      ansible.builtin.stat:
+        path: "{{ '/var/www/localhost/htdocs' if ansible_os_family == 'Alpine' else '/var/www/html' }}"
+      register: apache_docroot
+
+    - name: Verify | Assert docroot exists
+      ansible.builtin.assert:
+        that:
+          - apache_docroot.stat.exists
+          - apache_docroot.stat.isdir
+        fail_msg: "apache docroot is missing"
+
+    # --- Acceptance: our apache is alive and serving ---
+    # (default scenario only — containers may not run the service)
+
+    - name: Verify | Probe apache on port 80
+      ansible.builtin.uri:
+        url: http://localhost/
+        return_content: false
+      register: apache_root_probe
+      when: docker_test is not defined
+
+    - name: Verify | Assert port 80 answered with an apache server header
+      ansible.builtin.assert:
+        that:
+          - apache_root_probe.server is match('Apache')
+        fail_msg: "nothing answering on :80 with an Apache Server header"
+      when: docker_test is not defined
+
+    - name: Verify | Fetch server-status page
+      ansible.builtin.uri:
+        url: http://localhost/server-status
+        return_content: true
+      register: apache_status_page
+      when: docker_test is not defined
+
+    - name: Verify | Assert status page is served by our apache
+      ansible.builtin.assert:
+        that:
+          - apache_status_page.status == 200
+          - "'Server Version' in apache_status_page.content"
+        fail_msg: "/server-status did not return an apache status page"
+      when: docker_test is not defined
+
+    - name: Verify | Report running apache version from status page
+      ansible.builtin.debug:
+        msg: "{{ apache_status_page.content | regex_search('Server Version: .*') }}"
+      when: docker_test is not defined

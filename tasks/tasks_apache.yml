@@ -11,26 +11,17 @@
   ansible.builtin.apt:
     name: apache2
     update_cache: true
+    cache_valid_time: 86400
     state: present
   when: apache_present is failed
   become: true
+  notify:
+    - restart apache2
   tags:
     - apache2
 
     # There is no apache2-mpm-worker package because the mpm_worker module is included by default when you install Apache on 16.04.
   # It is contained in the apache2-bin package that is a dependency of apache2 dpkg -L apache2-bin | grep mpm
-
-- name: Apache | install apache2 MPM Worker
-  ansible.builtin.apt:
-    name: apache2-mpm-worker
-    state: present
-  when:
-    - apache_mode == 'worker'
-    - ansible_distribution_release in ['trusty']
-    - apache_present is failed
-  become: true
-  tags:
-    - apache2
 
 - name: Apache | install libapache2-mod-fcgid
   ansible.builtin.apt:
@@ -38,7 +29,6 @@
     state: present
   when:
     - apache_mode == 'worker'
-    - not (ansible_distribution_release in ['trusty'])
     - apache_present is failed
   become: true
   tags:
@@ -51,7 +41,6 @@
     state: present
   when:
     - apache_mode == 'worker'
-    - not (ansible_distribution_release in ['trusty'])
     - apache_present is failed
   become: true
   notify:
@@ -114,11 +103,43 @@
   tags:
     - apache2
 
-- name: Apache | restart apache2
-  ansible.builtin.service:
-    name: apache2
-    state: restarted
-  when: docker_test is not defined
+- name: Apache | enable mod_status
+  community.general.apache2_module:
+    name: status
+    state: present
+  when: apache_status_page
   become: true
+  notify:
+    - restart apache2
+  tags:
+    - apache2
+
+- name: Apache | publish status page config
+  ansible.builtin.copy:
+    dest: /etc/apache2/conf-available/sa-apache-status.conf
+    content: |
+      # Managed by sa-apache: localhost-only status page (apache_exporter).
+      <Location "/server-status">
+          SetHandler server-status
+          Require local
+      </Location>
+    owner: root
+    group: root
+    mode: "0644"
+  when: apache_status_page
+  become: true
+  notify:
+    - restart apache2
+  tags:
+    - apache2
+
+- name: Apache | enable status page config
+  ansible.builtin.command: a2enconf sa-apache-status
+  args:
+    creates: /etc/apache2/conf-enabled/sa-apache-status.conf
+  when: apache_status_page
+  become: true
+  notify:
+    - restart apache2
   tags:
     - apache2
