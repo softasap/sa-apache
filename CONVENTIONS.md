@@ -4,6 +4,10 @@ When we are developing ansible roles we should follow the conventions below.
 Do not change role logic, and remove any existing code without confirmation or PR review,
 other code might depend on role logic, instead, confirm.
 
+Never `git commit`, `git tag`, or run release/publish steps (push to remotes,
+Galaxy import, secret sync) on your own initiative — an agent does this only
+when the user explicitly asks for that exact action in that conversation.
+
 In yaml files, use 2 spaces for indentation.
 
 ## Roles
