@@ -3,3 +3,7 @@
 - name: Include Apache tasks for Debian family
   ansible.builtin.include_tasks: tasks_apache.yml
   when: ansible_os_family == "Debian"
+
+- name: Include Apache tasks for Alpine family
+  ansible.builtin.include_tasks: tasks_apache_alpine.yml
+  when: ansible_os_family == "Alpine"

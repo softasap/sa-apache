@@ -7,3 +7,13 @@ apache2_disable_default: true
 apache_modules:
   - rewrite
   - ssl
+
+# Expose mod_status at http://localhost/server-status (Require local —
+# scrapable by an on-host apache_exporter, not reachable externally).
+apache_status_page: true
+
+# Alpine: apk subpackages for modules not shipped in the base apache2
+# package; every other module .so ships in apache2 itself.
+apache_alpine_module_packages:
+  ssl: apache2-ssl
+  proxy_fcgi: apache2-proxy

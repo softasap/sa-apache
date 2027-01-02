@@ -1,0 +1,50 @@
+---
+# Verify playbook for the apache role (docker scenario).
+# Same shape as the default scenario but WITHOUT systemd-dependent
+# assertions — containers may lack systemd as PID 1 (the role skips
+# service restarts when docker_test is defined).
+- name: Verify role under test
+  hosts: all
+  gather_facts: true
+  become: true
+  tasks:
+    - name: Verify | Display role under test
+      ansible.builtin.debug:
+        var: role_under_test
+
+    - name: Verify | Gather package facts
+      ansible.builtin.package_facts:
+        manager: auto
+
+    - name: Verify | Assert apache2 package is installed
+      ansible.builtin.assert:
+        that:
+          - "'apache2' in ansible_facts.packages"
+        fail_msg: "apache2 package is not installed"
+
+    - name: Verify | Check apache config syntax
+      # apache2ctl, not bare apache2: Debian config interpolates
+      # ${APACHE_RUN_DIR} from envvars, which only apache2ctl sources.
+      ansible.builtin.command: /usr/sbin/apache2ctl -t
+      changed_when: false
+
+    - name: Verify | Collect apache version
+      ansible.builtin.command: /usr/sbin/apache2ctl -v
+      changed_when: false
+      register: apache_version
+
+    - name: Verify | Report apache version
+      ansible.builtin.debug:
+        var: apache_version.stdout_lines[0]
+
+    - name: Verify | Assert docroot exists
+      ansible.builtin.stat:
+        path: /var/www/html
+      register: apache_docroot
+
+    - name: Verify | Assert docroot is a directory
+      ansible.builtin.assert:
+        that:
+          - apache_docroot.stat.exists
+          - apache_docroot.stat.isdir
+        fail_msg: "apache docroot is missing"
